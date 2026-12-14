@@ -124,200 +124,173 @@
     <script src="settings/ui.js" type="text/javascript"></script>
     <script src="index.js" type="text/javascript"></script>
 	
-	<!DOCTYPE html>
-<html lang="en-us">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Super Mario Bros - Nokia 3210</title>
-  <link href="assets/index.min.css" rel="stylesheet" />
-  <link href="assets/modal.css" rel="stylesheet" />
-  <link href="favicon.ico" rel="shortcut icon" />
+	<style>
+  * {
+    margin: 0 !important;
+    padding: 0 !important;
+    box-sizing: border-box !important;
+  }
 
-  <style>
-    * {
-      margin: 0 !important;
-      padding: 0 !important;
-      box-sizing: border-box !important;
-    }
+  html, body {
+    width: 100vw !important;
+    height: 100vh !important;
+    overflow: hidden !important;
+    background: #5c94fc !important;
+    transform-origin: top left !important;
+  }
 
-    html, body {
-      width: 100vw !important;
-      height: 100vh !important;
-      overflow: hidden !important;
-      background: #5c94fc !important;
-      transform-origin: top left !important;
-    }
+  /* Hide desktop text/menus to save server memory */
+  header, footer, #controls, #explanation, .section-text, h1, p {
+    display: none !important;
+  }
 
-    /* Hide desktop menus, headers, footers, and control tables */
-    header, footer, #controls, #explanation, .section-text, h1, p {
-      display: none !important;
-      visibility: hidden !important;
-      height: 0 !important;
-    }
+  /* Stretch game cleanly across rotated screen */
+  #game, #game canvas, canvas {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    border: none !important;
+    display: block !important;
+  }
+</style>
 
-    /* Stretch #game and the game canvas to 100% of the rotated screen */
-    #game, #game canvas, canvas {
-      position: fixed !important;
-      top: 0 !important;
-      left: 0 !important;
-      width: 100% !important;
-      height: 100% !important;
-      margin: 0 !important;
-      padding: 0 !important;
-      border: none !important;
-      object-fit: fill !important;
-      display: block !important;
-    }
-  </style>
+<script>
+  (function () {
+    // 1. PREVENT TIMER FLOODING (Stops Cloud Phone Error 16 server crashes)
+    const origSetInterval = window.setInterval;
+    window.setInterval = function (fn, delay) {
+      const safeDelay = (!delay || delay < 50) ? 50 : delay;
+      return origSetInterval(fn, safeDelay);
+    };
 
-  <script>
-    (function () {
-      // 1. SIDEWAYS LANDSCAPE ROTATION (Runs cleanly on load/resize - no interval crash)
-      let isRotated = false;
-      function lockLandscape() {
-        const w = window.innerWidth;
-        const h = window.innerHeight;
-
-        if (h > w) {
-          isRotated = true;
-          document.body.style.setProperty("position", "fixed", "important");
-          document.body.style.setProperty("width", h + "px", "important");
-          document.body.style.setProperty("height", w + "px", "important");
-          document.body.style.setProperty("top", h + "px", "important");
-          document.body.style.setProperty("left", "0px", "important");
-          document.body.style.setProperty("transform", "rotate(-90deg)", "important");
+    // 2. CAP RENDER LOOP AT 16 FPS (Prevents Network Error 14 stream drops)
+    const frameInterval = 1000 / 16;
+    let lastFrame = 0;
+    const origRAF = window.requestAnimationFrame;
+    window.requestAnimationFrame = function (cb) {
+      return origRAF(function (now) {
+        if (now - lastFrame >= frameInterval) {
+          lastFrame = now;
+          cb(now);
         } else {
-          isRotated = false;
-          document.body.style.setProperty("position", "fixed", "important");
-          document.body.style.setProperty("width", w + "px", "important");
-          document.body.style.setProperty("height", h + "px", "important");
-          document.body.style.setProperty("top", "0px", "important");
-          document.body.style.setProperty("left", "0px", "important");
-          document.body.style.setProperty("transform", "none", "important");
+          window.requestAnimationFrame(cb);
         }
+      });
+    };
+
+    // 3. DISABLE ANTI-ALIASING & ALPHA ON CANVAS (Cuts Cloud Phone CPU load in half)
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+      if (type === "2d") {
+        attrs = Object.assign({}, attrs, { alpha: false, desynchronized: true });
       }
+      const ctx = origGetContext.call(this, type, attrs);
+      if (ctx && type === "2d") {
+        ctx.imageSmoothingEnabled = false;
+      }
+      return ctx;
+    };
 
-      window.addEventListener("DOMContentLoaded", lockLandscape);
-      window.addEventListener("load", lockLandscape);
-      window.addEventListener("resize", lockLandscape);
-
-      // 2. 20 FPS CLOUD PHONE STREAM CAP (Stops Network Error 14 & 16)
-      const frameInterval = 1000 / 20;
-      let lastTime = 0;
-      const origRAF = window.requestAnimationFrame;
-      window.requestAnimationFrame = function (cb) {
-        return origRAF(function (now) {
-          if (now - lastTime >= frameInterval) {
-            lastTime = now;
-            cb(now);
-          } else {
-            window.requestAnimationFrame(cb);
-          }
-        });
+    // 4. SAFE AUDIO LIMITER (Max 2 sounds at once so audio buffer never crashes)
+    let activeSounds = 0;
+    const OrigAudio = window.Audio;
+    window.Audio = function (src) {
+      const a = new OrigAudio(src);
+      const origPlay = a.play.bind(a);
+      a.play = function () {
+        if (activeSounds >= 2) return Promise.resolve();
+        activeSounds++;
+        a.onended = function () { activeSounds = Math.max(0, activeSounds - 1); };
+        return origPlay().catch(function () { activeSounds = Math.max(0, activeSounds - 1); });
       };
+      return a;
+    };
 
-      // 3. SAFE AUDIO LIMITER (Keeps music & SFX ON without crashing Cloud Phone)
-      let activeSounds = 0;
-      const OrigAudio = window.Audio;
-      window.Audio = function (src) {
-        const a = new OrigAudio(src);
-        const origPlay = a.play.bind(a);
-        a.play = function () {
-          if (activeSounds > 3) return Promise.resolve();
-          activeSounds++;
-          a.onended = function () { activeSounds = Math.max(0, activeSounds - 1); };
-          return origPlay().catch(function () { activeSounds = Math.max(0, activeSounds - 1); });
-        };
-        return a;
-      };
+    // 5. ONE-TIME SIDEWAYS LANDSCAPE ROTATION
+    let isRotated = false;
+    function lockLandscape() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
 
-      // 4. AUTO-START WORLD 1-1 ONCE ENGINE LOADS (Bypasses mouse-click title screen)
-      let autoStarted = false;
-      const bootCheck = setInterval(function () {
+      if (h > w) {
+        isRotated = true;
+        document.body.style.setProperty("position", "fixed", "important");
+        document.body.style.setProperty("width", h + "px", "important");
+        document.body.style.setProperty("height", w + "px", "important");
+        document.body.style.setProperty("top", h + "px", "important");
+        document.body.style.setProperty("left", "0px", "important");
+        document.body.style.setProperty("transform", "rotate(-90deg)", "important");
+      } else {
+        isRotated = false;
+        document.body.style.setProperty("position", "fixed", "important");
+        document.body.style.setProperty("width", w + "px", "important");
+        document.body.style.setProperty("height", h + "px", "important");
+        document.body.style.setProperty("top", "0px", "important");
+        document.body.style.setProperty("left", "0px", "important");
+        document.body.style.setProperty("transform", "none", "important");
+      }
+    }
+
+    window.addEventListener("DOMContentLoaded", lockLandscape);
+    window.addEventListener("resize", lockLandscape);
+
+    // 6. AUTO-START WORLD 1-1 SAFELY (Bypasses mouse-click title screen)
+    const bootCheck = setInterval(function () {
+      if (window.FSM && typeof window.FSM.setMap === "function") {
+        clearInterval(bootCheck);
+        setTimeout(function () {
+          try { window.FSM.setMap(1, 1); } catch (e) {}
+        }, 1000);
+      }
+    }, 400);
+
+    // 7. SINGLE-FIRE NOKIA 3210 SIDEWAYS CONTROLS
+    const rotatedKeyMap = {
+      38: { key: "ArrowRight", code: "ArrowRight", keyCode: 39 }, // Top Arrow    -> Move Forward
+      40: { key: "ArrowLeft",  code: "ArrowLeft",  keyCode: 37 }, // Bottom Arrow -> Move Backward
+      39: { key: "ArrowUp",    code: "ArrowUp",    keyCode: 38 }, // Right Arrow  -> Jump
+      37: { key: "ArrowDown",  code: "ArrowDown",  keyCode: 40 }, // Left Arrow   -> Crouch / Pipe
+      50: { key: "Shift",      code: "ShiftLeft",  keyCode: 16 }, // Key '2'      -> Sprint / Fireball
+      48: { key: "p",          code: "KeyP",       keyCode: 80 }  // Key '0'      -> Pause
+    };
+
+    const held = {};
+    function handleKey(e) {
+      if (e.keyCode === 13 && e.type === "keydown" && !e.repeat) {
         if (window.FSM && typeof window.FSM.setMap === "function") {
-          clearInterval(bootCheck);
-          setTimeout(function () {
-            if (!autoStarted) {
-              autoStarted = true;
-              try {
-                window.FSM.setMap(1, 1);
-              } catch (err) {}
-            }
-          }, 800);
+          window.FSM.setMap(1, 1);
         }
-      }, 250);
-
-      // 5. SINGLE-FIRE NOKIA 3210 SIDEWAYS CONTROLS
-      const rotatedKeyMap = {
-        38: { key: "ArrowRight", code: "ArrowRight", keyCode: 39 }, // Top Arrow    -> Move Forward
-        40: { key: "ArrowLeft",  code: "ArrowLeft",  keyCode: 37 }, // Bottom Arrow -> Move Backward
-        39: { key: "ArrowUp",    code: "ArrowUp",    keyCode: 38 }, // Right Arrow  -> Jump
-        37: { key: "ArrowDown",  code: "ArrowDown",  keyCode: 40 }, // Left Arrow   -> Crouch / Pipe
-        50: { key: "Shift",      code: "ShiftLeft",  keyCode: 16 }, // Key '2'      -> Sprint / Fireball
-        48: { key: "p",          code: "KeyP",       keyCode: 80 }  // Key '0'      -> Pause
-      };
-
-      const held = {};
-
-      function handleKey(e) {
-        // Center OK button (keyCode 13): Start / Reset to World 1-1 if stuck on title screen
-        if (e.keyCode === 13 && e.type === "keydown" && !e.repeat) {
-          if (window.FSM && typeof window.FSM.setMap === "function" && (!window.FSM.player || window.FSM.player.dead)) {
-            window.FSM.setMap(1, 1);
-          }
-          return;
-        }
-
-        if (!isRotated || e.isSimulated) return;
-
-        const m = rotatedKeyMap[e.keyCode];
-        if (!m) return;
-
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-
-        if (e.type === "keydown") {
-          if (e.repeat || held[e.keyCode]) return;
-          held[e.keyCode] = true;
-        } else if (e.type === "keyup") {
-          held[e.keyCode] = false;
-        }
-
-        const ev = new KeyboardEvent(e.type, {
-          key: m.key,
-          code: m.code,
-          keyCode: m.keyCode,
-          which: m.keyCode,
-          bubbles: true,
-          cancelable: true
-        });
-        ev.isSimulated = true;
-        document.dispatchEvent(ev);
+        return;
       }
 
-      document.addEventListener("keydown", handleKey, true);
-      document.addEventListener("keyup", handleKey, true);
-    })();
-  </script>
-</head>
+      if (!isRotated || e.isSimulated) return;
+      const m = rotatedKeyMap[e.keyCode];
+      if (!m) return;
 
-<body>
-  <section id="game">
-    <div style="display: grid; place-items: center; height: 100vh;">
-      <img src="assets/loading.gif" alt="Loading..." />
-    </div>
-  </section>
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
 
-  <section id="controls"></section>
+      if (e.type === "keydown") {
+        if (e.repeat || held[e.keyCode]) return;
+        held[e.keyCode] = true;
+      } else {
+        held[e.keyCode] = false;
+      }
 
-  <!-- PlayMario Engine Scripts -->
-  <script src="PlayMario.js"></script>
-  <script src="index.js"></script>
-	
-</body>
-</html>
+      const ev = new KeyboardEvent(e.type, {
+        key: m.key, code: m.code, keyCode: m.keyCode, which: m.keyCode, bubbles: true
+      });
+      ev.isSimulated = true;
+      document.dispatchEvent(ev);
+    }
+
+    document.addEventListener("keydown", handleKey, true);
+    document.addEventListener("keyup", handleKey, true);
+  })();
+</script>
 
 </body>
 </html>
