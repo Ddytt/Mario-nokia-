@@ -135,47 +135,76 @@
     width: 100vw !important;
     height: 100vh !important;
     overflow: hidden !important;
-    background: #5c94fc !important;
+    background: #000 !important;
+    transform-origin: top left !important;
   }
 
-  /* Hide webpage text/headers so Cloud Phone streams only the game */
+  /* Hide webpage text/headers */
   header, footer, #controls, #explanation, .section-text, h1, p {
     display: none !important;
   }
 
-  /* Rotate and stretch the game container across 100% of the Nokia screen */
-  #game {
+  /* Stretch #game and canvas to fill 100% of the rotated body */
+  #game, #game canvas, canvas {
     position: fixed !important;
-    top: 50% !important;
-    left: 50% !important;
-    width: 100vh !important;
-    height: 100vw !important;
-    transform: translate(-50%, -50%) rotate(-90deg) !important;
-  }
-
-  /* Stretch the canvas edge-to-edge inside the rotated container */
-  #game canvas, canvas {
-    position: absolute !important;
     top: 0 !important;
     left: 0 !important;
     width: 100% !important;
     height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
     object-fit: fill !important;
-    display: block !important;
   }
 </style>
 
 <script>
   (function () {
-    // 1. LOCK CANVAS BUFFER TO 320x240 (Prevents RAM crash & Network Error 14)
-    const origGetContext = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function () {
-      if (this.width > 320) this.width = 320;
-      if (this.height > 240) this.height = 240;
-      return origGetContext.apply(this, arguments);
+    // 1. SAFE ROTATION (Runs only on load/resize - NO blue screen, NO 300ms crash loop)
+    let isRotated = false;
+    function lockLandscape() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      if (h > w) {
+        isRotated = true;
+        document.body.style.setProperty("width", h + "px", "important");
+        document.body.style.setProperty("height", w + "px", "important");
+        document.body.style.setProperty("top", h + "px", "important");
+        document.body.style.setProperty("left", "0px", "important");
+        document.body.style.setProperty("position", "fixed", "important");
+        document.body.style.setProperty("transform", "rotate(-90deg)", "important");
+      } else {
+        isRotated = false;
+        document.body.style.setProperty("width", w + "px", "important");
+        document.body.style.setProperty("height", h + "px", "important");
+        document.body.style.setProperty("top", "0px", "important");
+        document.body.style.setProperty("left", "0px", "important");
+        document.body.style.setProperty("position", "fixed", "important");
+        document.body.style.setProperty("transform", "none", "important");
+      }
+    }
+
+    window.addEventListener("DOMContentLoaded", lockLandscape);
+    window.addEventListener("load", lockLandscape);
+    window.addEventListener("resize", lockLandscape);
+
+    // 2. GENTLE 20 FPS CAP (Prevents Network Error 14 & 16 without breaking canvas)
+    const frameInterval = 1000 / 20;
+    let lastTime = 0;
+    const origRAF = window.requestAnimationFrame;
+    window.requestAnimationFrame = function (cb) {
+      return origRAF(function (now) {
+        if (now - lastTime >= frameInterval) {
+          lastTime = now;
+          cb(now);
+        } else {
+          window.requestAnimationFrame(cb);
+        }
+      });
     };
 
-    // 2. OPTIMIZE AUDIO (Keeps sound ON while limiting concurrent streams)
+    // 3. LIMIT AUDIO OVERLAP (Keeps sound ON safely)
     let activeSounds = 0;
     const OrigAudio = window.Audio;
     window.Audio = function (src) {
@@ -190,77 +219,41 @@
       return a;
     };
 
-    // 3. CAP FRAME RATE AT 20 FPS + DOUBLE PHYSICS TICK (Smooth & fast on Cloud Phone)
-    const targetFPS = 20;
-    const frameInterval = 1000 / targetFPS;
-    let lastTime = 0;
-    const origRAF = window.requestAnimationFrame;
-
-    window.requestAnimationFrame = function (cb) {
-      return origRAF(function (now) {
-        if (now - lastTime >= frameInterval) {
-          lastTime = now;
-          cb(now);
-        } else {
-          window.requestAnimationFrame(cb);
-        }
-      });
-    };
-
-    // Speed up game clock slightly so Mario runs at normal speed at 20 FPS
-    const origSetInterval = window.setInterval;
-    window.setInterval = function (fn, delay) {
-      if (delay && delay < 50) {
-        return origSetInterval(fn, Math.max(16, delay * 0.75));
-      }
-      return origSetInterval.apply(this, arguments);
-    };
-
-    // 4. SIDEWAYS NOKIA 3210 CONTROLS (Single-fire, zero double-jumping)
+    // 4. SINGLE-FIRE SIDEWAYS CONTROLS
     const rotatedKeyMap = {
-      38: { key: "ArrowRight", code: "ArrowRight", keyCode: 39 }, // Top/Up Arrow    -> Move Forward
-      40: { key: "ArrowLeft",  code: "ArrowLeft",  keyCode: 37 }, // Bottom/Down     -> Move Backward
-      39: { key: "ArrowUp",    code: "ArrowUp",    keyCode: 38 }, // Right Arrow     -> Jump
-      37: { key: "ArrowDown",  code: "ArrowDown",  keyCode: 40 }, // Left Arrow      -> Crouch / Enter Pipe
-      13: { key: "Shift",      code: "ShiftLeft",  keyCode: 16 }, // Center OK Key   -> Sprint / Shoot Fireball
-      50: { key: "Shift",      code: "ShiftLeft",  keyCode: 16 }, // Number '2' Key  -> Sprint / Shoot Fireball
-      48: { key: "p",          code: "KeyP",       keyCode: 80 }  // Number '0' Key  -> Pause Game
+      38: { key: "ArrowRight", code: "ArrowRight", keyCode: 39 }, // Top Arrow    -> Move Forward
+      40: { key: "ArrowLeft",  code: "ArrowLeft",  keyCode: 37 }, // Bottom Arrow -> Move Backward
+      39: { key: "ArrowUp",    code: "ArrowUp",    keyCode: 38 }, // Right Arrow  -> Jump
+      37: { key: "ArrowDown",  code: "ArrowDown",  keyCode: 40 }, // Left Arrow   -> Crouch / Pipe
+      13: { key: "Shift",      code: "ShiftLeft",  keyCode: 16 }, // Center OK    -> Sprint / Fire
+      50: { key: "Shift",      code: "ShiftLeft",  keyCode: 16 }  // Key '2'      -> Sprint / Fire
     };
 
-    const heldKeys = {};
-
-    function handleKey(e) {
-      // Only remap when held in portrait/sideways mode on the phone
-      if (window.innerWidth >= window.innerHeight || e.isSimulated) return;
-
-      const mapped = rotatedKeyMap[e.keyCode];
-      if (!mapped) return;
+    const held = {};
+    function onKey(e) {
+      if (!isRotated || e.isSimulated) return;
+      const m = rotatedKeyMap[e.keyCode];
+      if (!m) return;
 
       e.preventDefault();
-      e.stopPropagation();
       e.stopImmediatePropagation();
 
       if (e.type === "keydown") {
-        if (e.repeat || heldKeys[e.keyCode]) return;
-        heldKeys[e.keyCode] = true;
-      } else if (e.type === "keyup") {
-        heldKeys[e.keyCode] = false;
+        if (e.repeat || held[e.keyCode]) return;
+        held[e.keyCode] = true;
+      } else {
+        held[e.keyCode] = false;
       }
 
-      const newEvent = new KeyboardEvent(e.type, {
-        key: mapped.key,
-        code: mapped.code,
-        keyCode: mapped.keyCode,
-        which: mapped.keyCode,
-        bubbles: true,
-        cancelable: true
+      const ev = new KeyboardEvent(e.type, {
+        key: m.key, code: m.code, keyCode: m.keyCode, which: m.keyCode, bubbles: true
       });
-      newEvent.isSimulated = true;
-      document.dispatchEvent(newEvent);
+      ev.isSimulated = true;
+      document.dispatchEvent(ev);
     }
 
-    document.addEventListener("keydown", handleKey, true);
-    document.addEventListener("keyup", handleKey, true);
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("keyup", onKey, true);
   })();
 </script>
 
