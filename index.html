@@ -125,8 +125,11 @@
     <script src="index.js" type="text/javascript"></script>
 	
 	<style>
-  /* 1. Fullscreen edge-to-edge reset */
-  html, body {
+  * {
+    box-sizing: border-box !important;
+  }
+
+  html {
     margin: 0 !important;
     padding: 0 !important;
     width: 100vw !important;
@@ -135,36 +138,41 @@
     background: #000 !important;
   }
 
-  /* 2. Hide all extra page headers, text, and buttons */
-  header, footer, #controls, #explanation, .section-text {
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    overflow: hidden !important;
+    background: #5c94fc !important;
+    transform-origin: top left !important;
+  }
+
+  /* Hide all extra PlayMario headers, text, and controls */
+  header, footer, #controls, #explanation, .section-text, h1, p {
     display: none !important;
     visibility: hidden !important;
     height: 0 !important;
     overflow: hidden !important;
   }
 
-  /* 3. Rotate 90deg counter-clockwise & stretch to 100% fullscreen */
-  #game {
+  /* Force #game and its canvas to fill 100% of body */
+  #game, #game canvas, canvas {
     position: fixed !important;
-    top: 100vh !important;
-    left: 0 !important;
-    width: 100vh !important;
-    height: 100vw !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    transform: rotate(-90deg) !important;
-    transform-origin: top left !important;
-    z-index: 99999 !important;
-    background: #5c94fc !important;
-  }
-
-  /* 4. Stretch canvas completely to fill the rotated screen (no black bars) */
-  #game canvas {
-    position: absolute !important;
     top: 0 !important;
     left: 0 !important;
     width: 100% !important;
     height: 100% !important;
+    min-width: 100% !important;
+    min-height: 100% !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
     object-fit: fill !important;
     image-rendering: pixelated !important;
   }
@@ -172,94 +180,32 @@
 
 <script>
   (function () {
-    let gameStarted = false;
+    function lockLandscape() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
 
-    // Trigger PlayMario's internal engine directly + fallback event
-    function triggerMarioAction(actionName, keyCode, isDown) {
-      // 1. Direct hook into PlayMario's GameStarter engine
-      if (window.GameStarter && window.GameStarter.InputWriter) {
-        const eventName = isDown ? "onkeydown" : "onkeyup";
-        try {
-          window.GameStarter.InputWriter.callEvent(eventName, actionName);
-        } catch (err) {}
-      }
-
-      // 2. Fallback raw keyCode trigger for menus/title screen
-      const evt = new Event(isDown ? "keydown" : "keyup", { bubbles: true });
-      evt.keyCode = keyCode;
-      evt.which = keyCode;
-      document.dispatchEvent(evt);
-    }
-
-    function startGame() {
-      if (gameStarted) return;
-      gameStarted = true;
-      // Simulate pressing Enter / clicking canvas to dismiss title screen
-      triggerMarioAction("pause", 13, true);
-      setTimeout(() => triggerMarioAction("pause", 13, false), 100);
-      const canvas = document.querySelector("#game canvas");
-      if (canvas) canvas.click();
-    }
-
-    // Nokia Landscape Controls (Holding D-pad on the LEFT hand):
-    // Nokia OK (Enter / 5) -> Starts Game on title screen, then Jumps in-game
-    // Nokia Up              -> Go Right (39)
-    // Nokia Down            -> Go Left (37)
-    // Nokia Left            -> Jump (38)
-    // Nokia Right           -> Sprint / Shoot Fireball (16)
-    // Nokia 2 or 8          -> Crouch / Enter Pipe (40)
-    function handleNokiaKey(isDown, e) {
-      const k = e.key;
-      const c = e.keyCode;
-
-      // Center OK Button (Enter / Accept / 5)
-      if (k === "Enter" || k === "Accept" || k === "5" || c === 13 || c === 53) {
-        e.preventDefault();
-        if (isDown && !gameStarted) {
-          startGame();
-        }
-        triggerMarioAction("up", 38, isDown);
-        return;
-      }
-
-      // Nokia Up -> Move Right
-      if (k === "ArrowUp" || c === 38) {
-        e.preventDefault();
-        triggerMarioAction("right", 39, isDown);
-        return;
-      }
-
-      // Nokia Down -> Move Left
-      if (k === "ArrowDown" || c === 40) {
-        e.preventDefault();
-        triggerMarioAction("left", 37, isDown);
-        return;
-      }
-
-      // Nokia Left -> Jump
-      if (k === "ArrowLeft" || c === 37) {
-        e.preventDefault();
-        triggerMarioAction("up", 38, isDown);
-        return;
-      }
-
-      // Nokia Right -> Sprint / Fireball
-      if (k === "ArrowRight" || c === 39) {
-        e.preventDefault();
-        triggerMarioAction("sprint", 16, isDown);
-        return;
-      }
-
-      // Nokia 2 or 8 -> Crouch / Down Pipe
-      if (k === "2" || k === "8" || c === 50 || c === 56) {
-        e.preventDefault();
-        triggerMarioAction("down", 40, isDown);
-        return;
+      if (h > w) {
+        // Portrait device (Nokia): Rotate entire body sideways into landscape
+        document.body.style.setProperty("width", h + "px", "important");
+        document.body.style.setProperty("height", w + "px", "important");
+        document.body.style.setProperty("top", h + "px", "important");
+        document.body.style.setProperty("left", "0px", "important");
+        document.body.style.setProperty("transform", "rotate(-90deg)", "important");
+      } else {
+        // Landscape device (iPad / PC / rotated screen): Keep normal 0deg landscape
+        document.body.style.setProperty("width", w + "px", "important");
+        document.body.style.setProperty("height", h + "px", "important");
+        document.body.style.setProperty("top", "0px", "important");
+        document.body.style.setProperty("left", "0px", "important");
+        document.body.style.setProperty("transform", "none", "important");
       }
     }
 
-    window.addEventListener("keydown", (e) => handleNokiaKey(true, e), true);
-    window.addEventListener("keyup",   (e) => handleNokiaKey(false, e), true);
+    lockLandscape();
+    window.addEventListener("load", lockLandscape);
+    window.addEventListener("resize", lockLandscape);
+    window.addEventListener("orientationchange", lockLandscape);
+    setInterval(lockLandscape, 300);
   })();
 </script>
 
