@@ -129,21 +129,9 @@
     box-sizing: border-box !important;
   }
 
-  html {
+  html, body {
     margin: 0 !important;
     padding: 0 !important;
-    width: 100vw !important;
-    height: 100vh !important;
-    overflow: hidden !important;
-    background: #000 !important;
-  }
-
-  body {
-    margin: 0 !important;
-    padding: 0 !important;
-    position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
     width: 100vw !important;
     height: 100vh !important;
     overflow: hidden !important;
@@ -151,48 +139,58 @@
     transform-origin: top left !important;
   }
 
-  /* Hide all extra PlayMario headers, text, and controls */
+  /* Hide extra page elements so Cloud Phone only streams the game */
   header, footer, #controls, #explanation, .section-text, h1, p {
     display: none !important;
-    visibility: hidden !important;
-    height: 0 !important;
-    overflow: hidden !important;
   }
 
-  /* Force #game and its canvas to fill 100% of body */
   #game, #game canvas, canvas {
     position: fixed !important;
     top: 0 !important;
     left: 0 !important;
     width: 100% !important;
     height: 100% !important;
-    min-width: 100% !important;
-    min-height: 100% !important;
-    max-width: 100% !important;
-    max-height: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
     border: none !important;
-    object-fit: fill !important;
     image-rendering: pixelated !important;
   }
 </style>
 
 <script>
   (function () {
+    // 1. CAP FRAME RATE (Prevents Cloud Phone Network Error 14)
+    const targetFPS = 18;
+    const frameInterval = 1000 / targetFPS;
+    let lastTime = 0;
+    const originalRAF = window.requestAnimationFrame;
+
+    window.requestAnimationFrame = function (callback) {
+      return originalRAF(function (currentTime) {
+        if (currentTime - lastTime >= frameInterval) {
+          lastTime = currentTime - ((currentTime - lastTime) % frameInterval);
+          callback(currentTime);
+        } else {
+          window.requestAnimationFrame(callback);
+        }
+      });
+    };
+
+    // 2. ONE-TIME ROTATION (No 300ms setInterval thrashing)
+    let isRotated = false;
     function lockLandscape() {
       const w = window.innerWidth;
       const h = window.innerHeight;
 
       if (h > w) {
-        // Portrait device (Nokia): Rotate entire body sideways into landscape
+        isRotated = true;
         document.body.style.setProperty("width", h + "px", "important");
         document.body.style.setProperty("height", w + "px", "important");
         document.body.style.setProperty("top", h + "px", "important");
         document.body.style.setProperty("left", "0px", "important");
         document.body.style.setProperty("transform", "rotate(-90deg)", "important");
       } else {
-        // Landscape device (iPad / PC / rotated screen): Keep normal 0deg landscape
+        isRotated = false;
         document.body.style.setProperty("width", w + "px", "important");
         document.body.style.setProperty("height", h + "px", "important");
         document.body.style.setProperty("top", "0px", "important");
@@ -201,11 +199,41 @@
       }
     }
 
-    lockLandscape();
-    window.addEventListener("load", lockLandscape);
+    window.addEventListener("DOMContentLoaded", lockLandscape);
     window.addEventListener("resize", lockLandscape);
-    window.addEventListener("orientationchange", lockLandscape);
-    setInterval(lockLandscape, 300);
+
+    // 3. AUTOMATIC KEY REMAPPING FOR -90deg ROTATION
+    // Maps Nokia D-Pad to Mario controls only when rotated on portrait screens
+    const rotatedKeyMap = {
+      38: { key: "ArrowRight", code: "ArrowRight", keyCode: 39 }, // Up Arrow -> Move Forward
+      40: { key: "ArrowLeft",  code: "ArrowLeft",  keyCode: 37 }, // Down Arrow -> Move Backward
+      39: { key: "ArrowUp",    code: "ArrowUp",    keyCode: 38 }, // Right Arrow -> Jump
+      37: { key: "ArrowDown",  code: "ArrowDown",  keyCode: 40 }, // Left Arrow -> Crouch/Pipe
+      13: { key: "Shift",      code: "ShiftLeft",  keyCode: 16 }, // Center OK -> Sprint / Fireball
+      50: { key: "Shift",      code: "ShiftLeft",  keyCode: 16 }, // Key '2' -> Sprint / Fireball
+      48: { key: "p",          code: "KeyP",       keyCode: 80 }  // Key '0' -> Pause
+    };
+
+    ["keydown", "keyup"].forEach(function (eventType) {
+      window.addEventListener(eventType, function (e) {
+        if (!isRotated || e.isSimulated) return;
+        const mapped = rotatedKeyMap[e.keyCode];
+        if (mapped) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const newEvent = new KeyboardEvent(eventType, {
+            key: mapped.key,
+            code: mapped.code,
+            keyCode: mapped.keyCode,
+            which: mapped.keyCode,
+            bubbles: true,
+            cancelable: true
+          });
+          newEvent.isSimulated = true;
+          document.dispatchEvent(newEvent);
+        }
+      }, true);
+    });
   })();
 </script>
 
