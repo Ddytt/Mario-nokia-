@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PlayMario Nokia Landscape</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #000;
+    }
+    /* Rotates container 90deg counter-clockwise so D-pad sits on your left hand */
+    #landscape-wrapper {
+      position: absolute;
+      top: 100vh;
+      left: 0;
+      width: 100vh;
+      height: 100vw;
+      transform: rotate(-90deg);
+      transform-origin: top left;
+      overflow: hidden;
+      background: #000;
+    }
+    /* Scales and crops PlayMario so only the game canvas fills the 320x240 view */
+    #game-frame {
+      position: absolute;
+      top: -68px;
+      left: 0;
+      width: 100%;
+      height: calc(100% + 140px);
+      border: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="landscape-wrapper">
+    <iframe id="game-frame" src="game.html" scrolling="no" allow="autoplay"></iframe>
+  </div>
+
+  <script>
+    const frame = document.getElementById('game-frame');
+
+    // Sideways D-pad mapping (holding Nokia horizontally with D-pad on left)
+    // Physical Up = Walk Right | Physical Down = Walk Left | Physical Left or Enter = Jump | Physical Right = Sprint/Fire
+    const keyMap = {
+      'ArrowUp':    { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 },
+      'ArrowDown':  { key: 'ArrowLeft',  code: 'ArrowLeft',  keyCode: 37 },
+      'ArrowLeft':  { key: 'ArrowUp',    code: 'ArrowUp',    keyCode: 38 },
+      'Enter':      { key: 'ArrowUp',    code: 'ArrowUp',    keyCode: 38 },
+      'ArrowRight': { key: 'Shift',      code: 'ShiftLeft',  keyCode: 16 }
+    };
+
+    function forwardKeyEvent(type, e) {
+      const mapped = keyMap[e.key];
+      if (!mapped) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      try {
+        const targetDoc = frame.contentDocument || frame.contentWindow.document;
+        const targetWin = frame.contentWindow;
+        if (!targetDoc) return;
+
+        // Ensure iframe has focus so PlayMario registers input
+        targetWin.focus();
+
+        const evt = new KeyboardEvent(type, {
+          key: mapped.key,
+          code: mapped.code,
+          keyCode: mapped.keyCode,
+          which: mapped.keyCode,
+          bubbles: true,
+          cancelable: true
+        });
+
+        // Override read-only keyCode/which for older JS engines like PlayMario
+        Object.defineProperty(evt, 'keyCode', { get: () => mapped.keyCode });
+        Object.defineProperty(evt, 'which', { get: () => mapped.keyCode });
+
+        targetDoc.dispatchEvent(evt);
+        targetWin.dispatchEvent(evt);
+      } catch (err) {
+        // Fallback if iframe is still initializing
+      }
+    }
+
+    window.addEventListener('keydown', (e) => forwardKeyEvent('keydown', e), true);
+    window.addEventListener('keyup', (e) => forwardKeyEvent('keyup', e), true);
+
+    // Automatically focus the game once loaded
+    frame.addEventListener('load', () => {
+      try {
+        frame.contentWindow.focus();
+      } catch (e) {}
+    });
+  </script>
+</body>
+</html>
